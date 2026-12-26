@@ -29,7 +29,6 @@ from src.quality import (
     split_quality,
     store_allowed,
 )
-from src.sources.cheapshark import CheapSharkSource
 from src.sources.epic import EpicSource
 from src.sources.itad import ITADSource
 from src.sources.steam import SteamSource
@@ -37,6 +36,10 @@ from src.watch import WatchlistChecker
 from src.wishlist import WishlistMatcher, split_wishlist_hits
 
 logger = logging.getLogger(__name__)
+
+CHANNEL_FREE = "free"
+CHANNEL_ALL = "all-discounts"
+CHANNEL_75PLUS = "75plus"
 
 
 def _deal_key(deal: Deal) -> str:
@@ -92,7 +95,7 @@ def check_config(settings: Settings) -> int:
 
 
 def collect_deals(settings: Settings) -> tuple[list[Deal], list[Deal], dict[str, int]]:
-    """Fetch every source, INR-verify USD discoveries, and merge into buckets.
+    """Fetch configured Steam discounts and Steam/Epic freebies, then merge.
 
     Returns ``(free_deals, discount_deals, source_counts)``. Each source swallows its
     own errors, so one failing source never aborts the run. Deals are identified by
@@ -105,22 +108,19 @@ def collect_deals(settings: Settings) -> tuple[list[Deal], list[Deal], dict[str,
     epic_deals = EpicSource(settings).fetch()
     steam_deals = SteamSource(settings).fetch()
     itad_deals = itad.fetch()
-    cheapshark_raw = CheapSharkSource(settings).fetch()
-
     counts = {
         "itad": len(itad_deals),
-        "cheapshark": len(cheapshark_raw),
         "steam": len(steam_deals),
         "epic": len(epic_deals),
     }
     logger.info(
-        "sources: itad=%(itad)d cheapshark=%(cheapshark)d steam=%(steam)d epic=%(epic)d", counts
+        "sources: itad=%(itad)d steam=%(steam)d epic=%(epic)d", counts
     )
     _warn_silent_sources(settings, counts)
 
-    # CheapShark is USD discovery: re-price in INR via ITAD, dropping deals that
-    # fall below threshold or aren't purchasable in IN.
-    found = epic_deals + steam_deals + itad_deals + itad.verify_inr(cheapshark_raw)
+    # ITAD is constrained to Steam by the store allowlist; EpicSource only returns
+    # active free promotions. SteamSource contributes free Steam offers.
+    found = epic_deals + steam_deals + itad_deals
 
     free_deals, discount_deals = merge_deals(found)
     return free_deals, discount_deals, counts
@@ -138,8 +138,6 @@ def _warn_silent_sources(settings: Settings, counts: dict[str, int]) -> None:
     others_have_data = any(v > 0 for v in counts.values())
     if counts["itad"] == 0 and others_have_data:
         logger.warning("itad returned 0 deals — possible API/key issue")
-    if settings.itad_api_key and counts["cheapshark"] == 0 and others_have_data:
-        logger.warning("cheapshark returned 0 deals — possible API/key issue")
 
 
 class _WarningCollector(logging.Handler):
@@ -225,9 +223,8 @@ def _run(settings: Settings, dry_run: bool, db: Database, collector: _WarningCol
             if matches_franchise(d, settings.franchises) or not is_excluded(d, settings)
         ]
 
-    # Region lock: drop any non-free deal not priced in our currency (e.g. a USD
-    # CheapShark deal whose INR verification was skipped without an ITAD key), so
-    # nothing reaches Discord with the wrong currency or against INR thresholds.
+    # Region lock: drop any paid deal that did not come back in the configured
+    # currency, so wrong-currency prices never reach Discord or threshold checks.
     before_lock = len(enriched)
     enriched = [d for d in enriched if d.is_free or d.currency == settings.currency]
     dropped = before_lock - len(enriched)
@@ -297,37 +294,56 @@ def _run(settings: Settings, dry_run: bool, db: Database, collector: _WarningCol
     )
 
     # A deal is reported if it is new OR within its ending-soon window (once).
-    def to_notify(deals: list[Deal]) -> list[Deal]:
+    def to_notify(deals: list[Deal], channel: str) -> list[Deal]:
         out = []
         for d in deals:
-            soon = _ending_soon(d, settings.ending_soon_hours) and not db.was_reminded(_deal_key(d))
-            if db.is_new(d) or soon:
+            reminder_key = f"{channel}|{_deal_key(d)}"
+            soon = _ending_soon(d, settings.ending_soon_hours) and not db.was_reminded(
+                reminder_key
+            )
+            if db.is_new(d, channel) or soon:
                 out.append(d)
         return out
 
-    def on_posted(deal: Deal) -> None:
-        db.mark_seen(deal)
+    def on_posted(deal: Deal, channel: str) -> None:
+        db.mark_seen(deal, channel)
         if _ending_soon(deal, settings.ending_soon_hours):
-            db.mark_reminded(_deal_key(deal))
+            db.mark_reminded(f"{channel}|{_deal_key(deal)}")
 
-    new_free = to_notify(free_deals)
-    new_wishlist = to_notify(wishlist_deals)
-    new_preferred = to_notify(preferred_deals)
-    new_discounts = to_notify(discount_deals)
-    new_total = len(new_free) + len(new_wishlist) + len(new_preferred) + len(new_discounts)
+    new_free = to_notify(free_deals, CHANNEL_FREE)
+    new_wishlist = to_notify(wishlist_deals, CHANNEL_ALL)
+    new_preferred = to_notify(preferred_deals, CHANNEL_ALL)
+    new_discounts = to_notify(discount_deals, CHANNEL_ALL)
+    high_wishlist = to_notify([d for d in wishlist_deals if d.discount_pct >= 75], CHANNEL_75PLUS)
+    high_preferred = to_notify([d for d in preferred_deals if d.discount_pct >= 75], CHANNEL_75PLUS)
+    high_discounts = to_notify([d for d in discount_deals if d.discount_pct >= 75], CHANNEL_75PLUS)
+    new_total = (
+        len(new_free) + len(new_wishlist) + len(new_preferred) + len(new_discounts)
+        + len(high_wishlist) + len(high_preferred) + len(high_discounts)
+    )
 
     if new_total == 0:
         print("No new deals found.")
     else:
         notifier = DiscordNotifier(settings)
-        handled = notifier.post(
-            new_free,
-            new_wishlist,
-            new_discounts,
-            preferred=new_preferred,
-            mark_seen=on_posted,
-            dry_run=dry_run,
-        )
+        handled = 0
+        if new_free:
+            handled += notifier.post(
+                new_free, [], [], mark_seen=lambda deal: on_posted(deal, CHANNEL_FREE),
+                dry_run=dry_run, webhook_url=settings.discord_webhook_free_url,
+            )
+        if new_wishlist or new_preferred or new_discounts:
+            handled += notifier.post(
+                [], new_wishlist, new_discounts, preferred=new_preferred,
+                mark_seen=lambda deal: on_posted(deal, CHANNEL_ALL),
+                dry_run=dry_run, webhook_url=settings.discord_webhook_all_url,
+            )
+        if high_wishlist or high_preferred or high_discounts:
+            handled += notifier.post(
+                [], high_wishlist, high_discounts, preferred=high_preferred,
+                mark_seen=lambda deal: on_posted(deal, CHANNEL_75PLUS),
+                dry_run=dry_run, webhook_url=settings.discord_webhook_75plus_url,
+            )
         action = "rendered" if dry_run else "posted"
         print(
             f"{action} {handled}/{new_total} new deal(s) "
@@ -347,7 +363,7 @@ def _run(settings: Settings, dry_run: bool, db: Database, collector: _WarningCol
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m src.main",
-        description="Track free games and 70%+ discounts; post them to Discord.",
+            description="Track Steam discounts, Steam/Epic freebies and 75%+ offers.",
     )
     parser.add_argument(
         "--check-config",
@@ -401,7 +417,7 @@ def _format_source_counts(raw: str | None) -> str:
         counts = json.loads(raw)
     except (TypeError, ValueError):
         return "-"
-    labels = (("itad", "itad"), ("cheapshark", "cs"), ("steam", "st"), ("epic", "ep"))
+    labels = (("itad", "itad"), ("steam", "st"), ("epic", "ep"))
     return " ".join(f"{short}={counts.get(key, 0)}" for key, short in labels)
 
 

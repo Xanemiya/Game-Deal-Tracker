@@ -21,7 +21,8 @@ WEBHOOK = "https://discord.test/api/webhooks/1/token"
 
 
 def _settings(**kw) -> Settings:
-    return Settings(discord_webhook_url=WEBHOOK, **kw)
+    return Settings(discord_webhook_all_url=WEBHOOK, discord_webhook_free_url=WEBHOOK,
+                    discord_webhook_75plus_url=WEBHOOK, **kw)
 
 
 def _noop_sleep(_seconds: float) -> None:
@@ -95,6 +96,10 @@ def test_section_ordering_and_colors():
     # Mention present (wishlist in chunk) and the run summary on the first message.
     assert "@everyone" in body["content"]
     assert "1 wishlist deal" in body["content"]
+
+
+def test_rub_price_uses_ruble_symbol():
+    assert DiscordNotifier._money(1299, "RUB") == "1,299 ₽"
 
 
 def test_lowest_ever_renders_in_description():
@@ -189,6 +194,6 @@ def test_dry_run_prints_json_and_does_not_post(capsys):
 
 
 def test_no_webhook_posts_nothing():
-    notifier = DiscordNotifier(Settings(discord_webhook_url=None), sleeper=_noop_sleep)
+    notifier = DiscordNotifier(Settings(), sleeper=_noop_sleep)
     handled = notifier.post([_free("F")], [], [], mark_seen=lambda d: None)
     assert handled == 0

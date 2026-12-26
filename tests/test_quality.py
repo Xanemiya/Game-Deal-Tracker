@@ -23,7 +23,7 @@ def _deal(title, *, publisher=None, developer=None, review_pct=None, metacritic=
           genres=None, coming_soon=False):
     return Deal(
         title=title, store="Steam", url=f"https://s/{title}", source="itad",
-        source_game_id=title, price_old=price_old, price_new=price_new, currency="INR",
+        source_game_id=title, price_old=price_old, price_new=price_new, currency="RUB",
         discount_pct=discount_pct, steam_appid=hash(title) % 100000,
         publisher=publisher, developer=developer, review_pct=review_pct, metacritic=metacritic,
         review_count=review_count, genres=genres, coming_soon=coming_soon,
@@ -174,7 +174,17 @@ def test_store_blocklist():
 
 
 def test_no_store_filter_allows_all():
-    assert store_allowed(_store_deal("Anything"), Settings()) is True
+    assert store_allowed(_store_deal("Anything"), Settings(stores=[])) is True
+
+
+def test_steam_allowlist_keeps_only_epic_freebies_from_epic():
+    settings = Settings(stores=["Steam"])
+    epic_free = Deal(title="Free", store="Epic Games", url="u", source="epic",
+                     source_game_id="free", is_free=True)
+    epic_paid = Deal(title="Paid", store="Epic Games", url="u", source="epic",
+                     source_game_id="paid", is_free=False)
+    assert store_allowed(epic_free, settings) is True
+    assert store_allowed(epic_paid, settings) is False
 
 
 def test_keep_filter_drops_subthreshold_non_premium():

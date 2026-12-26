@@ -52,7 +52,7 @@ def is_premium(deal: Deal, settings: Settings) -> bool:
     """True for a pricey game that is now meaningfully cheaper.
 
     The thresholds (``premium_original_min`` / ``premium_sale_max``) are amounts in
-    ``settings.currency`` (INR), so a deal priced in any other currency never
+    ``settings.currency`` (RUB), so a deal priced in any other currency never
     qualifies — this keeps the region lock honest even if an unverified USD deal
     reaches classification.
 
@@ -114,6 +114,10 @@ def store_allowed(deal: Deal, settings: Settings) -> bool:
     if settings.exclude_stores:
         if any(s.strip().lower() in store for s in settings.exclude_stores if s.strip()):
             return False
+    # Epic is enabled only as a free-games source; the paid-store allowlist is
+    # intentionally Steam-only and must not hide Epic giveaways.
+    if deal.source == "epic" and deal.is_free:
+        return True
     if settings.stores:
         return any(s.strip().lower() in store for s in settings.stores if s.strip())
     return True
@@ -124,8 +128,8 @@ def below_price_floor(deal: Deal, settings: Settings) -> bool:
 
     Free games are never dropped. Deals with an unknown original price are NOT
     dropped (we only filter on data we actually have, consistent with
-    is_excluded / passes_gate). The threshold is in settings.currency (INR), so
-    non-INR deals are left alone — the region lock handles those. Strictly
+    is_excluded / passes_gate). The threshold is in settings.currency (RUB), so
+    non-RUB deals are left alone — the region lock handles those. Strictly
     less-than, so a deal priced exactly at the floor is kept.
     """
     if settings.min_original_price <= 0:

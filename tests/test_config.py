@@ -17,9 +17,10 @@ def _missing(tmp_path):
 def test_defaults_without_yaml(tmp_path):
     env, cfg = _missing(tmp_path)
     s = Settings.load(env_path=env, config_path=cfg)
-    assert s.region == "IN"
-    assert s.currency == "INR"
-    assert s.min_discount_pct == 70
+    assert s.region == "RU"
+    assert s.currency == "RUB"
+    assert s.min_discount_pct == 1
+    assert s.stores == ["Steam"]
     assert s.dedup_expiry_days == 30
     assert s.ratings_cache_days == 7
     assert s.wishlist_mention == ""
@@ -178,21 +179,27 @@ def test_yaml_overrides_defaults(tmp_path):
     s = Settings.load(env_path=env, config_path=cfg)
     assert s.min_discount_pct == 80
     assert s.region == "US"
-    assert s.currency == "INR"  # untouched default
+    assert s.currency == "RUB"  # untouched default
 
 
 def test_missing_required_secret_detected(monkeypatch, tmp_path):
-    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    for name in ("DISCORD_WEBHOOK_ALL_URL", "DISCORD_WEBHOOK_FREE_URL",
+                 "DISCORD_WEBHOOK_75PLUS_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("ITAD_API_KEY", raising=False)
     env, cfg = _missing(tmp_path)
     s = Settings.load(env_path=env, config_path=cfg)
     problems = s.validate()
-    assert any("DISCORD_WEBHOOK_URL" in p for p in problems)
+    assert all(any(name in p for p in problems) for name in (
+        "DISCORD_WEBHOOK_ALL_URL", "DISCORD_WEBHOOK_FREE_URL", "DISCORD_WEBHOOK_75PLUS_URL"
+    ))
     assert any("ITAD_API_KEY" in p for p in problems)
 
 
 def test_present_required_secrets_pass_validation(monkeypatch, tmp_path):
-    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
+    monkeypatch.setenv("DISCORD_WEBHOOK_ALL_URL", "https://discord.test/all")
+    monkeypatch.setenv("DISCORD_WEBHOOK_FREE_URL", "https://discord.test/free")
+    monkeypatch.setenv("DISCORD_WEBHOOK_75PLUS_URL", "https://discord.test/75plus")
     monkeypatch.setenv("ITAD_API_KEY", "dummy")
     env, cfg = _missing(tmp_path)
     s = Settings.load(env_path=env, config_path=cfg)
@@ -200,7 +207,9 @@ def test_present_required_secrets_pass_validation(monkeypatch, tmp_path):
 
 
 def test_optional_secrets_not_required(monkeypatch, tmp_path):
-    monkeypatch.setenv("DISCORD_WEBHOOK_URL", "https://discord.test/webhook")
+    monkeypatch.setenv("DISCORD_WEBHOOK_ALL_URL", "https://discord.test/all")
+    monkeypatch.setenv("DISCORD_WEBHOOK_FREE_URL", "https://discord.test/free")
+    monkeypatch.setenv("DISCORD_WEBHOOK_75PLUS_URL", "https://discord.test/75plus")
     monkeypatch.setenv("ITAD_API_KEY", "dummy")
     monkeypatch.delenv("STEAM_ID64", raising=False)
     env, cfg = _missing(tmp_path)
@@ -212,7 +221,9 @@ def test_optional_secrets_not_required(monkeypatch, tmp_path):
 def test_no_secret_value_in_check_config_output(monkeypatch, tmp_path):
     secret_webhook = "https://discord.com/api/webhooks/SECRET123/TOKENXYZ"
     secret_key = "ITAD_SECRET_VALUE_999"
-    monkeypatch.setenv("DISCORD_WEBHOOK_URL", secret_webhook)
+    monkeypatch.setenv("DISCORD_WEBHOOK_ALL_URL", secret_webhook)
+    monkeypatch.setenv("DISCORD_WEBHOOK_FREE_URL", secret_webhook)
+    monkeypatch.setenv("DISCORD_WEBHOOK_75PLUS_URL", secret_webhook)
     monkeypatch.setenv("ITAD_API_KEY", secret_key)
     # Steer config loading away from any real repo-root .env / config.yaml.
     monkeypatch.setattr("src.config.ENV_PATH", tmp_path / "no.env")
@@ -226,12 +237,16 @@ def test_no_secret_value_in_check_config_output(monkeypatch, tmp_path):
     assert rc == 0
     assert secret_webhook not in out
     assert secret_key not in out
-    assert "DISCORD_WEBHOOK_URL: set" in out
+    assert "DISCORD_WEBHOOK_ALL_URL: set" in out
+    assert "DISCORD_WEBHOOK_FREE_URL: set" in out
+    assert "DISCORD_WEBHOOK_75PLUS_URL: set" in out
     assert "ITAD_API_KEY: set" in out
 
 
 def test_check_config_reports_missing_and_exits_nonzero(monkeypatch, tmp_path):
-    monkeypatch.delenv("DISCORD_WEBHOOK_URL", raising=False)
+    for name in ("DISCORD_WEBHOOK_ALL_URL", "DISCORD_WEBHOOK_FREE_URL",
+                 "DISCORD_WEBHOOK_75PLUS_URL"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("ITAD_API_KEY", raising=False)
     monkeypatch.setattr("src.config.ENV_PATH", tmp_path / "no.env")
     monkeypatch.setattr("src.config.CONFIG_PATH", tmp_path / "no.yaml")
@@ -242,4 +257,6 @@ def test_check_config_reports_missing_and_exits_nonzero(monkeypatch, tmp_path):
     out = buf.getvalue()
 
     assert rc == 1
-    assert "DISCORD_WEBHOOK_URL: MISSING" in out
+    assert "DISCORD_WEBHOOK_ALL_URL: MISSING" in out
+    assert "DISCORD_WEBHOOK_FREE_URL: MISSING" in out
+    assert "DISCORD_WEBHOOK_75PLUS_URL: MISSING" in out

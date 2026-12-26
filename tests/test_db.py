@@ -72,6 +72,17 @@ def test_shallower_discount_does_not_renotify(db):
     assert db.is_new(shallower) is False
 
 
+def test_deduplication_is_independent_per_channel(db):
+    deal = make_deal()
+    assert db.is_new(deal, "all-discounts") is True
+    assert db.is_new(deal, "75plus") is True
+    db.mark_seen(deal, "all-discounts")
+    assert db.is_new(deal, "all-discounts") is False
+    assert db.is_new(deal, "75plus") is True
+    db.mark_seen(deal, "75plus")
+    assert db.is_new(deal, "75plus") is False
+
+
 def test_purge_removes_old_rows(db, tmp_path):
     deal = make_deal()
     db.mark_seen(deal)
