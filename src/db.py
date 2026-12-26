@@ -139,8 +139,10 @@ class Database:
                 )
                 conn.execute(
                     """INSERT INTO deals_seen
-                       (channel, hash, source, source_game_id, discount_pct, first_seen, last_seen)
-                       SELECT 'default', hash, source, source_game_id, discount_pct, first_seen, last_seen
+                       (channel, hash, source, source_game_id, discount_pct,
+                        first_seen, last_seen)
+                       SELECT 'default', hash, source, source_game_id, discount_pct,
+                              first_seen, last_seen
                        FROM deals_seen_legacy"""
                 )
                 conn.execute("DROP TABLE deals_seen_legacy")
@@ -161,8 +163,10 @@ class Database:
                     )
                     conn.execute(
                         """INSERT INTO deals_seen
-                           (channel, hash, source, source_game_id, discount_pct, first_seen, last_seen)
-                           SELECT channel, hash, source, source_game_id, discount_pct, first_seen, last_seen
+                           (channel, hash, source, source_game_id, discount_pct,
+                            first_seen, last_seen)
+                           SELECT channel, hash, source, source_game_id, discount_pct,
+                                  first_seen, last_seen
                            FROM deals_seen_legacy"""
                     )
                     conn.execute("DROP TABLE deals_seen_legacy")
