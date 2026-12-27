@@ -3,7 +3,7 @@ name: game-deal-tracker
 
 on:
   schedule:
-    - cron: "0 0,8,16 * * *"
+    - cron: "0 7,12,18 * * *"
   workflow_dispatch: {}
 
 permissions:
