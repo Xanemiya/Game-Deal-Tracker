@@ -23,6 +23,7 @@ from src.models import Deal
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS deals_seen (
+    channel         TEXT NOT NULL DEFAULT 'default',
     hash            TEXT PRIMARY KEY,
     source          TEXT NOT NULL,
     source_game_id  TEXT NOT NULL,
@@ -53,7 +54,7 @@ CREATE TABLE IF NOT EXISTS runs (
     deals_found   INTEGER NOT NULL,
     deals_new     INTEGER NOT NULL,
     errors        TEXT,
-    source_counts TEXT          -- JSON {itad,cheapshark,steam,epic} per-source fetched counts
+    source_counts TEXT          -- JSON {itad,steam,epic} per-source fetched counts
 );
 
 CREATE TABLE IF NOT EXISTS reminders (
@@ -120,6 +121,59 @@ class Database:
         """Add columns introduced after a DB was first created (idempotent)."""
         dropped = False
         with self._connect() as conn:
+            seen_cols = {row["name"] for row in conn.execute("PRAGMA table_info(deals_seen)")}
+            if "channel" not in seen_cols:
+                # Preserve old single-channel history under the legacy/default key.
+                conn.execute("ALTER TABLE deals_seen RENAME TO deals_seen_legacy")
+                conn.execute(
+                    """CREATE TABLE deals_seen (
+                        channel TEXT NOT NULL DEFAULT 'default',
+                        hash TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        source_game_id TEXT NOT NULL,
+                        discount_pct INTEGER NOT NULL,
+                        first_seen TEXT NOT NULL,
+                        last_seen TEXT NOT NULL,
+                        PRIMARY KEY (channel, hash)
+                    )"""
+                )
+                conn.execute(
+                    """INSERT INTO deals_seen
+                       (channel, hash, source, source_game_id, discount_pct,
+                        first_seen, last_seen)
+                       SELECT 'default', hash, source, source_game_id, discount_pct,
+                              first_seen, last_seen
+                       FROM deals_seen_legacy"""
+                )
+                conn.execute("DROP TABLE deals_seen_legacy")
+            else:
+                # Fresh databases use one hash per delivery destination.
+                info = list(conn.execute("PRAGMA table_info(deals_seen)"))
+                pk_columns = [row["name"] for row in sorted(info, key=lambda row: row["pk"])
+                              if row["pk"]]
+                if pk_columns == ["hash"]:
+                    conn.execute("ALTER TABLE deals_seen RENAME TO deals_seen_legacy")
+                    conn.execute(
+                        """CREATE TABLE deals_seen (
+                            channel TEXT NOT NULL DEFAULT 'default', hash TEXT NOT NULL,
+                            source TEXT NOT NULL, source_game_id TEXT NOT NULL,
+                            discount_pct INTEGER NOT NULL, first_seen TEXT NOT NULL,
+                            last_seen TEXT NOT NULL, PRIMARY KEY (channel, hash)
+                        )"""
+                    )
+                    conn.execute(
+                        """INSERT INTO deals_seen
+                           (channel, hash, source, source_game_id, discount_pct,
+                            first_seen, last_seen)
+                           SELECT channel, hash, source, source_game_id, discount_pct,
+                                  first_seen, last_seen
+                           FROM deals_seen_legacy"""
+                    )
+                    conn.execute("DROP TABLE deals_seen_legacy")
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_seen_channel_game "
+                "ON deals_seen(channel, source, source_game_id)"
+            )
             existing = {row["name"] for row in conn.execute("PRAGMA table_info(games)")}
             for column, decl in (
                 ("publisher", "TEXT"),
@@ -153,7 +207,7 @@ class Database:
 
     # -- dedup ---------------------------------------------------------------
 
-    def is_new(self, deal: Deal) -> bool:
+    def is_new(self, deal: Deal, channel: str = "default") -> bool:
         """True if this deal should be reported.
 
         A deal is new when its exact hash has never been seen AND either the game
@@ -165,14 +219,15 @@ class Database:
         deal_hash = deal.dedup_hash()
         with self._connect() as conn:
             seen = conn.execute(
-                "SELECT 1 FROM deals_seen WHERE hash = ?", (deal_hash,)
+                "SELECT 1 FROM deals_seen WHERE channel IN (?, 'default') AND hash = ?",
+                (channel, deal_hash),
             ).fetchone()
             if seen is not None:
                 return False
             row = conn.execute(
                 "SELECT MAX(discount_pct) AS max_pct FROM deals_seen "
-                "WHERE source = ? AND source_game_id = ?",
-                (deal.source, deal.source_game_id),
+                "WHERE channel IN (?, 'default') AND source = ? AND source_game_id = ?",
+                (channel, deal.source, deal.source_game_id),
             ).fetchone()
 
         prev_max = row["max_pct"] if row is not None else None
@@ -180,7 +235,7 @@ class Database:
             return True  # never seen this game
         return deal.discount_pct > prev_max
 
-    def mark_seen(self, deal: Deal) -> None:
+    def mark_seen(self, deal: Deal, channel: str = "default") -> None:
         """Record a deal as reported (upsert; refreshes ``last_seen``)."""
         deal_hash = deal.dedup_hash()
         now = _utc_now_iso()
@@ -188,11 +243,11 @@ class Database:
             conn.execute(
                 """
                 INSERT INTO deals_seen
-                    (hash, source, source_game_id, discount_pct, first_seen, last_seen)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(hash) DO UPDATE SET last_seen = excluded.last_seen
+                    (channel, hash, source, source_game_id, discount_pct, first_seen, last_seen)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(channel, hash) DO UPDATE SET last_seen = excluded.last_seen
                 """,
-                (deal_hash, deal.source, deal.source_game_id, deal.discount_pct, now, now),
+                (channel, deal_hash, deal.source, deal.source_game_id, deal.discount_pct, now, now),
             )
 
     def purge_expired(self, days: int) -> int:

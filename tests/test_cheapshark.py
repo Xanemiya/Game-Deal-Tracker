@@ -86,7 +86,7 @@ def test_filters_below_threshold_and_maps_stores():
                   body=_fixture("cheapshark_deals.json"), content_type="application/json")
 
     # Pin discovery to the display threshold so the source filters at 70%.
-    deals = CheapSharkSource(Settings(discovery_discount_pct=70)).fetch()
+    deals = CheapSharkSource(Settings(min_discount_pct=70, discovery_discount_pct=70)).fetch()
 
     assert {d.title for d in deals} == {"Heavy Discount Game", "Massive Discount Game"}
     heavy = next(d for d in deals if d.title == "Heavy Discount Game")

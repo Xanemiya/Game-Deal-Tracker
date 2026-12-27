@@ -50,11 +50,11 @@ def test_print_stats(tmp_path, capsys):
 def test_print_stats_shows_source_counts(tmp_path, capsys):
     db = Database(tmp_path / "t.db")
     db.log_run(deals_found=49, deals_new=49,
-               source_counts={"itad": 500, "cheapshark": 500, "steam": 0, "epic": 2})
+               source_counts={"itad": 500, "steam": 0, "epic": 2})
     rc = print_stats(Settings(db_path=tmp_path / "t.db"))
     out = capsys.readouterr().out
     assert rc == 0
-    assert "itad=500" in out and "cs=500" in out and "st=0" in out and "ep=2" in out
+    assert "itad=500" in out and "st-sale=0" in out and "st-free=0" in out and "ep=2" in out
 
 
 def test_print_stats_handles_missing_source_counts(tmp_path, capsys):

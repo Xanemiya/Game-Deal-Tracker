@@ -7,7 +7,7 @@ from pathlib import Path
 import responses
 
 from src.config import Settings
-from src.sources.steam import STEAM_FEATURED_URL, SteamSource
+from src.sources.steam import STEAM_FEATURED_URL, STEAM_SEARCH_URL, SteamDiscountSource, SteamSource
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -56,3 +56,27 @@ def test_malformed_json_returns_empty():
 def test_http_500_returns_empty():
     responses.add(responses.GET, STEAM_FEATURED_URL, json={"error": "boom"}, status=500)
     assert SteamSource(Settings()).fetch() == []
+
+
+@responses.activate
+def test_search_source_returns_paid_discounts_without_itad_key():
+    html = '''<a class="search_result_row" data-ds-appid="440"
+      href="https://store.steampowered.com/app/440/">
+      <img src="https://cdn.test/440.jpg"><div class="responsive_search_name_combined">
+      <div class="title">Team Fortress Example</div>
+      <div class="search_discount"><span>-80%</span></div>
+      <div class="search_price"><span class="discount_original_price">1 000 руб.</span>
+      <span class="discount_final_price">200 руб.</span></div></div></a>'''
+    responses.add(responses.GET, STEAM_SEARCH_URL, json={"results_html": html})
+
+    deals = SteamDiscountSource(Settings(itad_api_key=None)).fetch()
+
+    assert len(deals) == 1
+    deal = deals[0]
+    assert deal.title == "Team Fortress Example"
+    assert deal.steam_appid == 440
+    assert deal.price_old == 1000
+    assert deal.price_new == 200
+    assert deal.discount_pct == 80
+    assert deal.currency == "RUB"
+    assert deal.is_free is False

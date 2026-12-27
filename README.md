@@ -1,10 +1,8 @@
 # 🎮 Game Deal Tracker
 
-Game Deal Tracker is a self-hosted Python automation bot that aggregates live video-game deals from
-four storefront APIs (IsThereAnyDeal, CheapShark, Steam, Epic), verifies prices in the user's
-region/currency, classifies them by publisher/franchise/quality, de-duplicates against history, and
-posts curated alerts to Discord as rich embeds — running unattended on a daily schedule. SQLite is
-used purely for dedup and caching; secrets are env-isolated and never committed.
+Game Deal Tracker is a self-hosted Python bot that finds Steam discounts and Steam/Epic free games,
+keeps deals in Russian rubles, and posts them to three Discord channels. SQLite tracks which
+destination has already received each deal so the same deal can appear once in each relevant channel.
 
 A self-hosted Python bot that finds **free games** and **quality discounts** across multiple
 stores, checks whether they're actually worth playing (review scores, Metacritic, publisher),
@@ -34,13 +32,10 @@ remembering what it has already shown so you only hear about new deals.
 
 Each run, the bot:
 
-1. **Queries the stores' own deal databases** — **Epic** (free games), **Steam** (free promos +
-   storefront), **CheapShark** (cross-store discovery), and **IsThereAnyDeal**. The ITAD and
-   CheapShark feeds are **paginated and shop-filtered** to your allowed stores, so discovery
-   ingests the *full live deal set* for those shops (bounded by `feed_max_deals`) rather than a
-   single biased top page.
-2. **Region-locks** them — discovered USD deals are re-verified in your currency (default INR) via
-   a batched ITAD price lookup; anything you can't buy in your region is dropped.
+1. **Finds offers** — paid Steam discounts from Steam's public storefront search (no ITAD key
+   required), Steam free promotions, Epic free games, and optional IsThereAnyDeal Steam offers.
+   Paid Epic offers and non-Steam ITAD stores are not sent.
+2. **Region-locks** paid deals to Russia and RUB; unverified offers in another currency are dropped.
 3. **Judges quality** — attaches Steam review summary (e.g. *Very Positive · 94%*), review count,
    Metacritic, publisher/developer and genres, then trims junk with a configurable review/Metacritic gate.
 4. **Highlights what you care about**:
@@ -53,8 +48,8 @@ Each run, the bot:
 5. **Badges**: 💎 *Premium pick* (an expensive game now meaningfully cheaper — configurable by
    absolute price, discount %, or both), 🔥 *Lowest ever* (per-store, or true all-store all-time
    low), 📉 *Cheaper than before* (undercuts its recent low).
-6. **Posts only new deals** — a local SQLite DB remembers what you've seen (and re-notifies when a
-   deal gets *even cheaper*). A deal is marked seen only after Discord accepts the post.
+6. **Routes to three channels** — all paid Steam discounts; free Steam/Epic games; and Steam
+   discounts of at least 75%. Each channel has its own deduplication history.
 
 Output order is fixed: **free → quality picks → wishlist → discounts**.
 
@@ -62,9 +57,8 @@ Output order is fixed: **free → quality picks → wishlist → discounts**.
 
 ## ⚠️ Known limitations
 
-- **Epic Games paid deals**: Epic's coverage on ITAD is best-effort and occasionally lags by a few
-  hours. Epic free giveaways are unaffected (fetched directly from Epic's own API). If an
-  Epic-exclusive paid sale is missing, it will usually appear on the next scheduled run.
+- **Epic Games paid deals** are outside this bot's current feed. Epic free giveaways are fetched
+  directly from Epic's API.
 - **Publisher metadata**: ITAD metadata gaps may mean a small number of games from your
   `preferred_publishers` list go unclassified in a given run. Franchise matching (title substring)
   is always reliable — if a title contains "Resident Evil", "Dark Souls" etc. it will always be
@@ -85,21 +79,19 @@ Output order is fixed: **free → quality picks → wishlist → discounts**.
 
 ## 🏗️ Architecture
 
-Discovery is **feed-driven**: the bot queries each store's live deal database and treats SQLite as
-**cache + dedup only** — it never stores a local list of games.
+Discovery is **feed-driven**: the bot queries store deal feeds and uses SQLite for per-channel
+delivery history and metadata caches; it never stores a local list of games.
 
 ```mermaid
 flowchart TD
     EPIC[Epic free API] --> COLLECT
     STEAM[Steam storefront] --> COLLECT
-    ITAD[IsThereAnyDeal<br/>paginated + shop-filtered] --> COLLECT
-    CS[CheapShark<br/>paginated] --> VERIFY[INR verify<br/>batched ITAD prices]
-    VERIFY --> COLLECT[collect_deals]
-    COLLECT --> MERGE[merge + cross-store dedupe<br/>cheapest INR wins]
+    ITAD[IsThereAnyDeal<br/>Steam offers] --> COLLECT
+    COLLECT[collect Steam discounts<br/>and Steam/Epic freebies] --> MERGE[merge + dedupe<br/>RUB]
     MERGE --> TAG[publisher tag + ratings enrich]
     TAG --> SPLIT[quality split<br/>preferred / franchise / gate]
     SPLIT --> INJECT[inject wishlist + multi-store watchlist]
-    INJECT --> DEDUP[(SQLite<br/>dedup + caches only)]
+    INJECT --> DEDUP[(SQLite<br/>per-channel delivery history + caches)]
     DEDUP --> DISCORD[Discord embeds<br/>free → quality → wishlist → discounts]
 ```
 
@@ -125,8 +117,8 @@ Requires **Python 3.11+**.
 
 | Secret | Where to get it | Required? |
 |---|---|---|
-| `DISCORD_WEBHOOK_URL` | Discord → Server → channel → *Edit Channel → Integrations → Webhooks → New* | ✅ Required |
-| `ITAD_API_KEY` | https://isthereanydeal.com → account → **API Keys** (not the OAuth client secret) | ✅ Required |
+| `DISCORD_WEBHOOK_ALL_URL`, `DISCORD_WEBHOOK_FREE_URL`, `DISCORD_WEBHOOK_75PLUS_URL` | One webhook in each destination channel | ✅ Required |
+| `ITAD_API_KEY` | https://isthereanydeal.com → account → **API Keys** | ⬜ Optional — Steam discounts are found directly from Steam |
 | `STEAM_ID64` | https://steamid.io (paste your profile URL → 17-digit number) | ⬜ Optional — enables wishlist alerts |
 | `STEAM_API_KEY` | https://steamcommunity.com/dev/apikey | ⬜ Optional — only the no-ITAD-key watchlist fallback uses it |
 
@@ -154,7 +146,7 @@ python -m src.main -v          # -v (INFO) or -vv (DEBUG) for verbose logs
 python -m src.main --stats     # summary of recent runs (found / new / errors)
 ```
 
-### 5. Schedule it (so it runs daily on its own)
+### 5. Schedule it (three runs per day)
 
 **Local — Windows (Task Scheduler):** Create Basic Task → Daily → *Start a program* → program
 `python`, arguments `-m src.main`, **Start in** = the repo folder.
@@ -165,9 +157,11 @@ python -m src.main --stats     # summary of recent runs (found / new / errors)
 ```
 
 **Cloud — GitHub Actions:** push the repo, then **Settings → Secrets and variables → Actions** and
-add `DISCORD_WEBHOOK_URL`, `ITAD_API_KEY` (+ optional `STEAM_ID64`, `STEAM_API_KEY`). The included
-[`daily.yml`](.github/workflows/daily.yml) runs at **03:30 UTC ≈ 09:00 IST** and can be triggered
-manually from the Actions tab. The dedup DB is persisted via the Actions cache (best-effort).
+add the three `DISCORD_WEBHOOK_*_URL` secrets (+ optional `ITAD_API_KEY`, `STEAM_ID64`,
+`STEAM_API_KEY`). The workflow runs at **00:00, 08:00, and 16:00 UTC** and can be started manually.
+It stores `tracker.db` on a separate `tracker-data` branch. In repository Actions settings, allow
+workflows to have read and write access so it can update that branch. The database includes deal
+history and watchlist cache data; keep this repository private if you don't want that activity public.
 
 ---
 
@@ -177,8 +171,8 @@ All keys are optional; defaults shown. See [`config.example.yaml`](config.exampl
 
 | Key | Default | Meaning |
 |---|---|---|
-| `region` / `currency` | `IN` / `INR` | Store region for prices/availability; display currency |
-| `min_discount_pct` | `70` | Discount threshold for the deals section |
+| `region` / `currency` | `RU` / `RUB` | Store region for prices/availability; display currency |
+| `min_discount_pct` | `1` | Minimum discount for the paid Steam deals channel |
 | `discovery_discount_pct` | `50` | Sources fetch down to this %, but sub-threshold deals are kept only if premium/preferred/wishlisted/franchise |
 | `dedup_expiry_days` | `30` | Forget seen deals older than this |
 | `ratings_cache_days` | `7` | Re-fetch review scores after this many days |
@@ -190,10 +184,10 @@ All keys are optional; defaults shown. See [`config.example.yaml`](config.exampl
 | `preferred_publishers` | `[]` | Devs/publishers pulled into the pinned "Quality picks" section (word-boundary, case-insensitive) |
 | `preferred_mention` / `wishlist_mention` | `""` | Optional `@role`/`@everyone` mention on that section only |
 | `min_review_pct` / `min_review_count` / `min_metacritic` | `0` | Quality gate for the regular discount list (0 = off; unknowns pass) |
-| `premium_original_min` / `premium_sale_max` | `1000` / `500` | 💎 Premium-pick thresholds, INR (orig > min; sale ≤ max in absolute mode) |
+| `premium_original_min` / `premium_sale_max` | `1000` / `500` | 💎 Premium-pick thresholds in configured currency |
 | `premium_mode` | `either` | How 💎 is judged: `absolute` (sale ≤ max) / `percent` (cut ≥ min) / `either` / `both` |
 | `premium_min_discount_pct` | `60` | Minimum discount for 💎 in `percent`/`either`/`both` modes |
-| `min_original_price` | `0` | Hide paid deals whose **original** price (INR) is below this; free/wishlist/watchlist exempt (0 = off) |
+| `min_original_price` | `0` | Hide paid deals whose **original** price (RUB) is below this; free/wishlist/watchlist exempt (0 = off) |
 | `exclude_early_access` | `false` | Drop Early Access / unreleased games |
 | `exclude_genres` | `[]` | Drop games in these Steam genres |
 | `include_genres` | `[]` | Keep **only** deals in these genres (allow-list; unknown genres pass; exclude wins) |
@@ -202,7 +196,7 @@ All keys are optional; defaults shown. See [`config.example.yaml`](config.exampl
 | `all_store_low` | `false` | 🔥 only when at the all-time low across **all** stores (ITAD), not just one |
 | `price_drop_window_days` | `0` | 📉 flag deals cheaper than their low over the last N days (0 = off; warms up over a few days) |
 | `ending_soon_hours` | `48` | Re-notify a deal once when within this many hours of ending (0 = off) |
-| `stores` / `exclude_stores` | `[]` | Allowlist / blocklist of store names (case-insensitive substring) |
+| `stores` / `exclude_stores` | `Steam` / `[]` | Allowlist / blocklist of store names (case-insensitive substring) |
 | `sections` | all | Which sections to post: `free, wishlist, preferred, discounts` |
 
 ### Per-run API budget
@@ -210,17 +204,17 @@ All keys are optional; defaults shown. See [`config.example.yaml`](config.exampl
 Discovery is **feed-driven**: each store's deal database is paged directly, so the work scales with
 `feed_max_deals` rather than a local game list. A typical run makes roughly:
 
-- **ITAD deals** — `ceil(feed_max_deals / 200)` paged requests (shop-filtered), `feed_page_sleep` apart.
-- **CheapShark** — one paged sweep per allowed store (`pageSize` 60, the API hard cap).
-- **INR verification** — one bulk Steam-appid→ITAD-id lookup and one `games/prices` call per **100**
-  deals (not two calls per deal).
+- **Steam discounts** — public Steam search results, paged up to `feed_max_deals`.
+- **ITAD deals** — optional; `ceil(feed_max_deals / 200)` paged requests (shop-filtered), `feed_page_sleep` apart.
+- **CheapShark** is not active in the collection pipeline.
+- **RUB verification** — paid deals must have a confirmed Russian-region RUB price.
 - **Publisher metadata** — cache-first, then at most `publisher_metadata_batch` ITAD `games/info`
   lookups, persisted so later runs skip them.
 - **Watchlist** — title→ITAD-id lookups only on a cache miss (30-day cache), then a single batched
   `games/prices` call for all titles.
 
-SQLite is now **dedup + caches only** — no locally stored game lists. Opening an old database
-auto-drops the retired `app_index` / `derived_watchlist` tables and reclaims the space.
+SQLite stores per-channel delivery history and metadata caches. GitHub Actions persists it on the
+`tracker-data` branch rather than relying on an expiring Actions cache.
 
 ---
 

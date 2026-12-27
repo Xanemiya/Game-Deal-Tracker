@@ -104,7 +104,8 @@ def test_lookup_cache_prevents_repeat_lookups(tmp_path):
         {"id": "g-a", "deals": [_offer("Steam", 500.0, 50)]},
         {"id": "g-b", "deals": [_offer("GOG", 400.0, 60)]},
     ])
-    settings = Settings(itad_api_key="k", watchlist=["Cached A", "Cached B"])
+    settings = Settings(itad_api_key="k", stores=["Steam", "GOG"],
+                        watchlist=["Cached A", "Cached B"])
     deals = WatchlistChecker(settings, db, sleeper=_noop_sleep).fetch_on_sale()
 
     assert len(deals) == 2
