@@ -18,7 +18,7 @@ from src.sources.itad import (
     ITAD_DEALS_URL,
     ITAD_PRICES_URL,
 )
-from src.sources.steam import STEAM_FEATURED_URL
+from src.sources.steam import STEAM_FEATURED_URL, STEAM_SEARCH_URL
 
 FIXTURES = Path(__file__).parent / "fixtures"
 def _fx(name: str) -> str:
@@ -31,6 +31,7 @@ def test_collect_deals_merges_all_sources_and_filters_bundles():
                   content_type="application/json")
     responses.add(responses.GET, STEAM_FEATURED_URL, body=_fx("steam_featured.json"),
                   content_type="application/json")
+    responses.add(responses.GET, STEAM_SEARCH_URL, json={"results_html": ""})
     responses.add(responses.GET, ITAD_DEALS_URL, json={"list": [
         {"id": "g", "title": "ITAD Game", "type": "game", "deal": {
             "shop": {"name": "Steam"}, "price": {"amount": 100.0, "currency": "RUB"},
@@ -41,7 +42,7 @@ def test_collect_deals_merges_all_sources_and_filters_bundles():
             "regular": {"amount": 5000.0, "currency": "RUB"}, "cut": 99, "url": "u"}},
     ]})
     free, discounts, counts = collect_deals(Settings(itad_api_key="k"))
-    assert set(counts) == {"itad", "steam", "epic"}
+    assert set(counts) == {"itad", "steam", "steam_discounts", "epic"}
     assert counts["itad"] >= 1
 
     free_titles = {d.title for d in free}

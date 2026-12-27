@@ -54,7 +54,7 @@ def test_print_stats_shows_source_counts(tmp_path, capsys):
     rc = print_stats(Settings(db_path=tmp_path / "t.db"))
     out = capsys.readouterr().out
     assert rc == 0
-    assert "itad=500" in out and "st=0" in out and "ep=2" in out
+    assert "itad=500" in out and "st-sale=0" in out and "st-free=0" in out and "ep=2" in out
 
 
 def test_print_stats_handles_missing_source_counts(tmp_path, capsys):

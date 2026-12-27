@@ -31,7 +31,7 @@ from src.quality import (
 )
 from src.sources.epic import EpicSource
 from src.sources.itad import ITADSource
-from src.sources.steam import SteamSource
+from src.sources.steam import SteamDiscountSource, SteamSource
 from src.watch import WatchlistChecker
 from src.wishlist import WishlistMatcher, split_wishlist_hits
 
@@ -107,10 +107,12 @@ def collect_deals(settings: Settings) -> tuple[list[Deal], list[Deal], dict[str,
 
     epic_deals = EpicSource(settings).fetch()
     steam_deals = SteamSource(settings).fetch()
+    steam_discounts = SteamDiscountSource(settings).fetch()
     itad_deals = itad.fetch()
     counts = {
         "itad": len(itad_deals),
         "steam": len(steam_deals),
+        "steam_discounts": len(steam_discounts),
         "epic": len(epic_deals),
     }
     logger.info(
@@ -118,9 +120,9 @@ def collect_deals(settings: Settings) -> tuple[list[Deal], list[Deal], dict[str,
     )
     _warn_silent_sources(settings, counts)
 
-    # ITAD is constrained to Steam by the store allowlist; EpicSource only returns
-    # active free promotions. SteamSource contributes free Steam offers.
-    found = epic_deals + steam_deals + itad_deals
+    # Steam's public search feed supplies paid sales without an ITAD key. ITAD
+    # remains an optional extra source; the featured Steam feed supplies freebies.
+    found = epic_deals + steam_deals + steam_discounts + itad_deals
 
     free_deals, discount_deals = merge_deals(found)
     return free_deals, discount_deals, counts
@@ -135,8 +137,8 @@ def _warn_silent_sources(settings: Settings, counts: dict[str, int]) -> None:
     """
     if sum(counts.values()) == 0:
         return
-    others_have_data = any(v > 0 for v in counts.values())
-    if counts["itad"] == 0 and others_have_data:
+    others_have_data = any(v > 0 for key, v in counts.items() if key != "itad")
+    if settings.itad_api_key and counts["itad"] == 0 and others_have_data:
         logger.warning("itad returned 0 deals — possible API/key issue")
 
 
@@ -417,7 +419,8 @@ def _format_source_counts(raw: str | None) -> str:
         counts = json.loads(raw)
     except (TypeError, ValueError):
         return "-"
-    labels = (("itad", "itad"), ("steam", "st"), ("epic", "ep"))
+    labels = (("itad", "itad"), ("steam_discounts", "st-sale"),
+              ("steam", "st-free"), ("epic", "ep"))
     return " ".join(f"{short}={counts.get(key, 0)}" for key, short in labels)
 
 

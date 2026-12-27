@@ -182,7 +182,7 @@ def test_yaml_overrides_defaults(tmp_path):
     assert s.currency == "RUB"  # untouched default
 
 
-def test_missing_required_secret_detected(monkeypatch, tmp_path):
+def test_missing_required_secrets_detected_but_itad_is_optional(monkeypatch, tmp_path):
     for name in ("DISCORD_WEBHOOK_ALL_URL", "DISCORD_WEBHOOK_FREE_URL",
                  "DISCORD_WEBHOOK_75PLUS_URL"):
         monkeypatch.delenv(name, raising=False)
@@ -193,7 +193,7 @@ def test_missing_required_secret_detected(monkeypatch, tmp_path):
     assert all(any(name in p for p in problems) for name in (
         "DISCORD_WEBHOOK_ALL_URL", "DISCORD_WEBHOOK_FREE_URL", "DISCORD_WEBHOOK_75PLUS_URL"
     ))
-    assert any("ITAD_API_KEY" in p for p in problems)
+    assert not any("ITAD_API_KEY" in p for p in problems)
 
 
 def test_present_required_secrets_pass_validation(monkeypatch, tmp_path):

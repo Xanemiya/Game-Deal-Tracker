@@ -32,8 +32,9 @@ remembering what it has already shown so you only hear about new deals.
 
 Each run, the bot:
 
-1. **Finds offers** — Steam discounts and free promotions, Epic free games, and IsThereAnyDeal
-   Steam offers. Paid Epic offers and non-Steam ITAD stores are not sent.
+1. **Finds offers** — paid Steam discounts from Steam's public storefront search (no ITAD key
+   required), Steam free promotions, Epic free games, and optional IsThereAnyDeal Steam offers.
+   Paid Epic offers and non-Steam ITAD stores are not sent.
 2. **Region-locks** paid deals to Russia and RUB; unverified offers in another currency are dropped.
 3. **Judges quality** — attaches Steam review summary (e.g. *Very Positive · 94%*), review count,
    Metacritic, publisher/developer and genres, then trims junk with a configurable review/Metacritic gate.
@@ -117,7 +118,7 @@ Requires **Python 3.11+**.
 | Secret | Where to get it | Required? |
 |---|---|---|
 | `DISCORD_WEBHOOK_ALL_URL`, `DISCORD_WEBHOOK_FREE_URL`, `DISCORD_WEBHOOK_75PLUS_URL` | One webhook in each destination channel | ✅ Required |
-| `ITAD_API_KEY` | https://isthereanydeal.com → account → **API Keys** (not the OAuth client secret) | ✅ Required |
+| `ITAD_API_KEY` | https://isthereanydeal.com → account → **API Keys** | ⬜ Optional — Steam discounts are found directly from Steam |
 | `STEAM_ID64` | https://steamid.io (paste your profile URL → 17-digit number) | ⬜ Optional — enables wishlist alerts |
 | `STEAM_API_KEY` | https://steamcommunity.com/dev/apikey | ⬜ Optional — only the no-ITAD-key watchlist fallback uses it |
 
@@ -156,7 +157,7 @@ python -m src.main --stats     # summary of recent runs (found / new / errors)
 ```
 
 **Cloud — GitHub Actions:** push the repo, then **Settings → Secrets and variables → Actions** and
-add the three `DISCORD_WEBHOOK_*_URL` secrets, `ITAD_API_KEY` (+ optional `STEAM_ID64`,
+add the three `DISCORD_WEBHOOK_*_URL` secrets (+ optional `ITAD_API_KEY`, `STEAM_ID64`,
 `STEAM_API_KEY`). The workflow runs at **00:00, 08:00, and 16:00 UTC** and can be started manually.
 It stores `tracker.db` on a separate `tracker-data` branch. In repository Actions settings, allow
 workflows to have read and write access so it can update that branch. The database includes deal
@@ -203,7 +204,8 @@ All keys are optional; defaults shown. See [`config.example.yaml`](config.exampl
 Discovery is **feed-driven**: each store's deal database is paged directly, so the work scales with
 `feed_max_deals` rather than a local game list. A typical run makes roughly:
 
-- **ITAD deals** — `ceil(feed_max_deals / 200)` paged requests (shop-filtered), `feed_page_sleep` apart.
+- **Steam discounts** — public Steam search results, paged up to `feed_max_deals`.
+- **ITAD deals** — optional; `ceil(feed_max_deals / 200)` paged requests (shop-filtered), `feed_page_sleep` apart.
 - **CheapShark** is not active in the collection pipeline.
 - **RUB verification** — paid deals must have a confirmed Russian-region RUB price.
 - **Publisher metadata** — cache-first, then at most `publisher_metadata_batch` ITAD `games/info`

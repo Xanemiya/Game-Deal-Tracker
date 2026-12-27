@@ -134,7 +134,7 @@ SECRET_VARS: dict[str, tuple[str, bool]] = {
     "discord_webhook_all_url": ("DISCORD_WEBHOOK_ALL_URL", True),
     "discord_webhook_free_url": ("DISCORD_WEBHOOK_FREE_URL", True),
     "discord_webhook_75plus_url": ("DISCORD_WEBHOOK_75PLUS_URL", True),
-    "itad_api_key": ("ITAD_API_KEY", True),
+    "itad_api_key": ("ITAD_API_KEY", False),
     "steam_id64": ("STEAM_ID64", False),
     "steam_api_key": ("STEAM_API_KEY", False),
 }
