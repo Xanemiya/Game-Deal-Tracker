@@ -70,9 +70,11 @@ class _SteamSearchParser(HTMLParser):
             return
         if tag == "img" and self.row["image"] is None:
             self.row["image"] = a.get("src") or a.get("data-src")
-        field = next((name for name in ("title", "search_discount", "discount_final_price",
-                                         "discount_original_price", "search_price", "search_released")
-                      if name in classes), None)
+        field_names = (
+            "title", "search_discount", "discount_final_price", "discount_original_price",
+            "search_price", "search_released",
+        )
+        field = next((name for name in field_names if name in classes), None)
         if field:
             self.capture = field
             self.parts = []
@@ -182,7 +184,11 @@ class SteamDiscountSource(DealSource):
                 parser = _SteamSearchParser()
                 parser.feed(html)
             except Exception as exc:  # noqa: BLE001 - source must never raise
-                logger.warning("steam-discounts: fetch/parse failed at %d (%s)", start, type(exc).__name__)
+                logger.warning(
+                    "steam-discounts: fetch/parse failed at %d (%s)",
+                    start,
+                    type(exc).__name__,
+                )
                 break
             if not parser.items:
                 break
@@ -218,9 +224,16 @@ class SteamDiscountSource(DealSource):
             # Steam can omit the dedicated final-price span; fallback to row text.
             price_new, fallback_currency = _money(fields.get("search_price", ""))
             new_currency = new_currency or fallback_currency
-        if price_old is None or price_new is None or price_old <= 0 or price_new <= 0:
+        if (
+            price_old is None or price_new is None
+            or price_old <= 0 or price_new <= 0
+        ):
             return None
-        discount = int(pct_match.group(1)) if pct_match else round((1 - price_new / price_old) * 100)
+        discount = (
+            int(pct_match.group(1))
+            if pct_match
+            else round((1 - price_new / price_old) * 100)
+        )
         if discount < self.settings.fetch_discount_pct or discount > 100:
             return None
         url = item.get("url") or _APP_PAGE.format(appid=appid)

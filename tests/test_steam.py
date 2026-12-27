@@ -60,9 +60,11 @@ def test_http_500_returns_empty():
 
 @responses.activate
 def test_search_source_returns_paid_discounts_without_itad_key():
-    html = '''<a class="search_result_row" data-ds-appid="440" href="https://store.steampowered.com/app/440/">
+    html = '''<a class="search_result_row" data-ds-appid="440"
+      href="https://store.steampowered.com/app/440/">
       <img src="https://cdn.test/440.jpg"><div class="responsive_search_name_combined">
-      <div class="title">Team Fortress Example</div><div class="search_discount"><span>-80%</span></div>
+      <div class="title">Team Fortress Example</div>
+      <div class="search_discount"><span>-80%</span></div>
       <div class="search_price"><span class="discount_original_price">1 000 руб.</span>
       <span class="discount_final_price">200 руб.</span></div></div></a>'''
     responses.add(responses.GET, STEAM_SEARCH_URL, json={"results_html": html})
