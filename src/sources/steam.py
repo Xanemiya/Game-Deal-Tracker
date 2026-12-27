@@ -47,7 +47,8 @@ def _money(text: str) -> tuple[float | None, str | None]:
     currency = currency_match.group(1) if currency_match else None
     currency_map = {"₽": "RUB", "руб": "RUB", "р.": "RUB", "€": "EUR", "£": "GBP", "$": "USD"}
     normalized_currency = currency.lower().rstrip(".") if currency else None
-    return amount, currency_map.get(normalized_currency, currency.upper() if currency else None)
+    mapped_currency = currency_map.get(normalized_currency) if normalized_currency else None
+    return amount, mapped_currency or (currency.upper() if currency else None)
 
 
 class _SteamSearchParser(HTMLParser):
@@ -171,8 +172,9 @@ class SteamDiscountSource(DealSource):
         cap = self.settings.feed_max_deals
         deals: list[Deal] = []
         for start in range(0, cap, self.PAGE_SIZE):
+            page_count = min(self.PAGE_SIZE, cap - start)
             params = {
-                "query": "", "start": start, "count": min(self.PAGE_SIZE, cap - start),
+                "query": "", "start": start, "count": page_count,
                 "specials": 1, "category1": 998, "l": "en", "cc": self.settings.region,
                 "infinite": 1, "ajax": 1, "sort_by": "Discount_DESC",
             }
@@ -202,7 +204,7 @@ class SteamDiscountSource(DealSource):
                     deals.append(deal)
                     if len(deals) >= cap:
                         break
-            if len(parser.items) < params["count"] or len(deals) >= cap:
+            if len(parser.items) < page_count or len(deals) >= cap:
                 break
         logger.info("steam-discounts: fetched %d deals", len(deals))
         return deals
