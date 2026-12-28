@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 
+import requests
 from src.models import Deal
 from src.sources.base import DealSource
 
@@ -29,7 +30,7 @@ class SteamSource(DealSource):
         params = {"cc": self.settings.region, "l": "en"}
         try:
             data = self._get_json(STEAM_FEATURED_URL, params=params)
-        except Exception as exc:  # noqa: BLE001 - source must never raise
+        except requests.exceptions.RequestException as exc:  # noqa: BLE001 - network errors
             logger.warning("steam: fetch/parse failed (%s)", type(exc).__name__)
             return []
 

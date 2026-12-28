@@ -117,7 +117,7 @@ class DiscordNotifier:
         embed: dict = {
             "title": deal.title,
             "color": color,
-            "description": self._price_line(deal),
+
             "fields": self._fields(deal),
             "footer": {"text": f"Game Deal Tracker · run {date.today().isoformat()}"},
         }
@@ -125,6 +125,11 @@ class DiscordNotifier:
             embed["url"] = deal.url
         if deal.image_url:
             embed["image"] = {"url": deal.image_url}
+        # Safe price handling
+        if deal.price_new is not None and deal.currency:
+            embed["description"] = self._price_line(deal)
+        else:
+            embed["description"] = ""
         return embed
 
     def _price_line(self, deal: Deal) -> str:
@@ -216,6 +221,11 @@ class DiscordNotifier:
             if response.status_code == 429:
                 wait = self._retry_after(response)
                 logger.info("discord: rate limited, waiting %.2fs", wait)
+                self._sleep(wait)
+                continue
+            if 500 <= response.status_code < 600:
+                wait = self._retry_after(response)
+                logger.info("discord: server error %d, retrying in %.2fs", response.status_code, wait)
                 self._sleep(wait)
                 continue
             if 200 <= response.status_code < 300:
