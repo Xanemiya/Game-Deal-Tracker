@@ -32,7 +32,7 @@ jobs:
         run: |
           mkdir -p data
           if git fetch origin +refs/heads/tracker-data:refs/remotes/origin/tracker-data; then
-            git show origin/tracker-data:tracker.db > data/tracker.db
+            git show origin/tracker-data:tracker.db > data/tracker.db || rm -f data/tracker.db
           fi
 
       - name: Run tracker
