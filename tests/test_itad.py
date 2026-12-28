@@ -30,7 +30,8 @@ def _fixture(name: str) -> str:
 
 
 def _keyed() -> Settings:
-    return Settings(itad_api_key="dummy_key")
+    # These source fixtures exercise explicit India-region API responses.
+    return Settings(itad_api_key="dummy_key", region="IN", currency="INR")
 
 
 def _no_sleep(_seconds: float) -> None:
@@ -93,7 +94,8 @@ def test_shop_ids_for_stores_skips_unknown(caplog):
 def test_fetch_filters_below_threshold():
     responses.add(responses.GET, ITAD_DEALS_URL, body=_fixture("itad_deals.json"),
                   content_type="application/json")
-    deals = ITADSource(_keyed()).fetch()
+    deals = ITADSource(replace(_keyed(), min_discount_pct=70,
+                               discovery_discount_pct=70)).fetch()
 
     assert {d.title for d in deals} == {"Deep Cut Game", "Good Cut Game"}
     deep = next(d for d in deals if d.title == "Deep Cut Game")
@@ -245,7 +247,7 @@ def test_verify_inr_drops_sub_threshold_in_inr():
              "url": "https://store.steampowered.com/app/111111"}
         ]}],
     )
-    assert ITADSource(_keyed()).verify_inr([_usd_deal()]) == []
+    assert ITADSource(replace(_keyed(), min_discount_pct=70)).verify_inr([_usd_deal()]) == []
 
 
 @responses.activate

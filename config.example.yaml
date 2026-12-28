@@ -2,9 +2,9 @@
 # Copy this file to "config.yaml" (gitignored) to override any default below.
 # Secrets do NOT go here — they live in .env. See .env.example.
 
-region: IN              # Store region for prices/availability.
-currency: INR           # Display currency.
-min_discount_pct: 70    # Discount threshold for the deals section.
+region: RU              # Store region for prices/availability.
+currency: RUB           # Display currency.
+min_discount_pct: 1     # Include every paid Steam discount.
 dedup_expiry_days: 30   # Forget seen deals older than this many days.
 ratings_cache_days: 7   # Re-fetch review scores after this many days.
 wishlist_mention: ""    # e.g. "@everyone" or a role mention for wishlist hits.
@@ -37,19 +37,19 @@ min_review_pct: 0       # 0 = off. Drops discount deals below this Steam positiv
 min_metacritic: 0       # 0 = off. Drops discount deals below this Metacritic (only when a score exists).
 preferred_mention: ""   # e.g. "@everyone" or a role mention, on the Quality picks section only.
 
-# "Premium pick" badge: a pricey game (original above premium_original_min, INR) that
+# "Premium pick" badge: a pricey game (original above premium_original_min, RUB) that
 # is now meaningfully cheaper. premium_mode chooses how "cheaper" is judged:
 #   absolute -> sale price <= premium_sale_max
 #   percent  -> discount   >= premium_min_discount_pct
 #   either   -> absolute OR percent (default; catches "now cheap" AND "big % off")
 #   both     -> absolute AND percent
-# Thresholds are amounts in `currency` (INR); deals in any other currency never qualify.
-premium_original_min: 1000      # original price must exceed this (INR)
-premium_sale_max: 500           # absolute mode: sale price at or below this (INR)
+# Thresholds are amounts in `currency` (RUB); deals in any other currency never qualify.
+premium_original_min: 1000      # original price must exceed this (RUB)
+premium_sale_max: 500           # absolute mode: sale price at or below this (RUB)
 premium_mode: either            # absolute | percent | either | both
 premium_min_discount_pct: 60    # percent/either/both mode: minimum discount %
 
-# Hide deals whose ORIGINAL (pre-discount) price is below this many INR.
+# Hide deals whose ORIGINAL (pre-discount) price is below this many RUB.
 # Cleans budget/indie titles out of the feed. Free games are always exempt.
 # 0 disables the filter.
 min_original_price: 0
@@ -112,5 +112,5 @@ watchlist:
 # exclude_stores = blocklist: hide these stores.
 # Common names: Steam, GOG, Epic, Fanatical, GameBillet, Humble, GreenManGaming,
 # Microsoft Store, WinGameStore. ("Epic" matches both "Epic Games" and "Epic Game Store".)
-stores: []            # e.g. [Steam, GOG, Epic]
+stores: [Steam]       # Paid discounts from Steam; Epic freebies are routed separately.
 exclude_stores: []    # e.g. [Fanatical, GameBillet]

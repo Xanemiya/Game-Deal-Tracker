@@ -46,7 +46,7 @@ class DiscordNotifier:
         sleeper: Callable[[float], None] = time.sleep,
     ) -> None:
         self.settings = settings
-        self.webhook_url = settings.discord_webhook_url
+        self.webhook_url = settings.discord_webhook_all_url
         self.session = session if session is not None else build_session()
         self._sleep = sleeper
 
@@ -61,6 +61,7 @@ class DiscordNotifier:
         preferred: list[Deal] | None = None,
         mark_seen: Callable[[Deal], None],
         dry_run: bool = False,
+        webhook_url: str | None = None,
     ) -> int:
         """Post deals in order; return the number of embeds successfully handled.
 
@@ -69,6 +70,7 @@ class DiscordNotifier:
         accepted (and never in dry-run). Each item carries its section's mention.
         """
         preferred = preferred or []
+        target_webhook = webhook_url or self.webhook_url
         # Order: free -> preferred (AAA) -> wishlist -> discounts.
         # (deal, color, section_mention)
         tagged: list[tuple[Deal, int, str]] = []
@@ -80,7 +82,7 @@ class DiscordNotifier:
         if not tagged:
             return 0  # nothing new -> stay silent
 
-        if not dry_run and not self.webhook_url:
+        if not dry_run and not target_webhook:
             logger.warning("discord: no webhook configured; nothing posted")
             return 0
 
@@ -102,7 +104,7 @@ class DiscordNotifier:
                 handled += len(chunk)
                 continue
 
-            if self._post(payload):
+            if self._post(payload, target_webhook):
                 for deal, _, _ in chunk:
                     mark_seen(deal)
                 handled += len(chunk)
@@ -156,6 +158,8 @@ class DiscordNotifier:
     def _money(amount: float | None, currency: str) -> str | None:
         if amount is None:
             return None
+        if currency == "RUB":
+            return f"{amount:,.0f} ₽"
         if currency == "INR":
             return f"₹{amount:,.0f}"
         return f"{currency} {amount:,.2f}"
@@ -208,11 +212,11 @@ class DiscordNotifier:
 
     # -- HTTP with rate-limit handling ---------------------------------------
 
-    def _post(self, payload: dict) -> bool:
+    def _post(self, payload: dict, webhook_url: str | None) -> bool:
         for _ in range(_MAX_POST_ATTEMPTS):
             try:
                 response = self.session.post(
-                    self.webhook_url, json=payload, timeout=DEFAULT_TIMEOUT
+                    webhook_url, json=payload, timeout=DEFAULT_TIMEOUT
                 )
             except Exception as exc:  # noqa: BLE001 - a Discord failure must not crash the run
                 logger.warning("discord: post error (%s)", type(exc).__name__)

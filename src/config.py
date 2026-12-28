@@ -29,9 +29,9 @@ ENV_PATH: Path = REPO_ROOT / ".env"
 
 # Defaults mirror config.example.yaml exactly.
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "region": "IN",
-    "currency": "INR",
-    "min_discount_pct": 70,
+    "region": "RU",
+    "currency": "RUB",
+    "min_discount_pct": 1,
     "dedup_expiry_days": 30,
     "ratings_cache_days": 7,
     "wishlist_mention": "",
@@ -58,7 +58,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "premium_sale_max": 500,
     "premium_mode": "either",
     "premium_min_discount_pct": 60,
-    # Hide deals whose ORIGINAL (pre-discount) price is below this many INR, to
+    # Hide deals whose ORIGINAL (pre-discount) price is below this many RUB, to
     # declutter the feed of budget/indie titles. Free games are always exempt.
     # 0 disables the filter.
     "min_original_price": 0,
@@ -105,7 +105,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "watchlist": [],
     # Store selection (case-insensitive substring match on the deal's store name).
     # stores = allowlist (empty = every store); exclude_stores = blocklist.
-    "stores": [],
+    "stores": ["Steam"],
     "exclude_stores": [],
 }
 
@@ -131,8 +131,10 @@ DEPRECATED_KEYS: dict[str, str] = {
 
 # Secret attribute name -> (environment variable name, required?).
 SECRET_VARS: dict[str, tuple[str, bool]] = {
-    "discord_webhook_url": ("DISCORD_WEBHOOK_URL", True),
-    "itad_api_key": ("ITAD_API_KEY", True),
+    "discord_webhook_all_url": ("DISCORD_WEBHOOK_ALL_URL", True),
+    "discord_webhook_free_url": ("DISCORD_WEBHOOK_FREE_URL", True),
+    "discord_webhook_75plus_url": ("DISCORD_WEBHOOK_75PLUS_URL", True),
+    "itad_api_key": ("ITAD_API_KEY", False),
     "steam_id64": ("STEAM_ID64", False),
     "steam_api_key": ("STEAM_API_KEY", False),
 }
@@ -153,15 +155,17 @@ class Settings:
     """Typed view of all configuration. Construct via :meth:`load`."""
 
     # Secrets (may be None when unset). Never print these.
-    discord_webhook_url: str | None = None
+    discord_webhook_all_url: str | None = None
+    discord_webhook_free_url: str | None = None
+    discord_webhook_75plus_url: str | None = None
     itad_api_key: str | None = None
     steam_id64: str | None = None
     steam_api_key: str | None = None
 
     # Non-secret, user-tunable settings.
-    region: str = "IN"
-    currency: str = "INR"
-    min_discount_pct: int = 70
+    region: str = "RU"
+    currency: str = "RUB"
+    min_discount_pct: int = 1
     dedup_expiry_days: int = 30
     ratings_cache_days: int = 7
     wishlist_mention: str = ""
@@ -198,7 +202,7 @@ class Settings:
     sections: list[str] = field(default_factory=lambda: list(VALID_SECTIONS))
     max_discounts_per_run: int = 0
     watchlist: list[str] = field(default_factory=list)
-    stores: list[str] = field(default_factory=list)
+    stores: list[str] = field(default_factory=lambda: ["Steam"])
     exclude_stores: list[str] = field(default_factory=list)
 
     # Resolved DB path (under the repo root).
@@ -238,7 +242,9 @@ class Settings:
             return os.environ.get(env_name) or None
 
         return cls(
-            discord_webhook_url=_secret("discord_webhook_url"),
+            discord_webhook_all_url=_secret("discord_webhook_all_url"),
+            discord_webhook_free_url=_secret("discord_webhook_free_url"),
+            discord_webhook_75plus_url=_secret("discord_webhook_75plus_url"),
             itad_api_key=_secret("itad_api_key"),
             steam_id64=_secret("steam_id64"),
             steam_api_key=_secret("steam_api_key"),
